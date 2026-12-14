@@ -27,6 +27,7 @@ export class Fluid {
       }
     }
 
+    this.solidMask = maskData.data;
     this.mask = this.context.upload(maskData);
     this.pressure = this.pass(shaders.zero, this.mask);
     this.velocity = this.pass(shaders.drive, this.pressure, { u_time: 0, u_prime: 1, u_rocks: ROCK_UNIFORMS }, { u_mask: this.mask });
@@ -46,18 +47,31 @@ export class Fluid {
     this.context.release(old);
   }
 
-  step(time) {
+  step(time, capture = false) {
     this.replace("velocity", shaders.drive, { u_time: time, u_prime: 0, u_rocks: ROCK_UNIFORMS });
     const curl = this.pass(shaders.curl, this.velocity, {}, { u_mask: this.mask });
     this.replace("velocity", shaders.confine, {}, { u_curl: curl });
-    this.context.release(curl);
+    if (!capture) this.context.release(curl);
 
     const divergence = this.pass(shaders.divergence, this.velocity, {}, { u_mask: this.mask });
     for (let i = 0; i < PRESSURE_ITERATIONS; i++) {
       this.replace("pressure", shaders.pressure, {}, { u_divergence: divergence });
     }
-    this.context.release(divergence);
+    if (!capture) this.context.release(divergence);
     this.replace("velocity", shaders.project, {}, { u_pressure: this.pressure });
+
+    if (capture) {
+      // Read the fields from the same step while the two intermediate textures are live.
+      const snapshot = {
+        velocity: this.readVelocity(),
+        vorticity: this.context.readPixels(curl).data,
+        divergence: this.context.readPixels(divergence).data,
+        pressure: this.context.readPixels(this.pressure).data,
+      };
+      this.context.release(curl);
+      this.context.release(divergence);
+      return snapshot;
+    }
   }
 
   readVelocity() {

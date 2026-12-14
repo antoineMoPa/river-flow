@@ -1,11 +1,9 @@
 import * as THREE from "three";
-import { COLUMNS, LENGTH, ROWS, STEPS_PER_SECOND, WIDTH, createRandom, riverCenter, riverHalfWidth, riverProfile, rockAt, rocks } from "./river.js";
+import { LENGTH, STEPS_PER_SECOND, WIDTH, createRandom, riverCenter, riverHalfWidth, riverProfile, rockAt, rocks } from "./river.js";
 
 const COUNT = 8000;
 const RIM_THRESHOLD = 4.2;
 const BUBBLE_UNIT = 0.038;
-const CELLS_PER_UNIT = COLUMNS / LENGTH;
-const FLOW_SCALE = STEPS_PER_SECOND / CELLS_PER_UNIT;
 const CONTACT_CELL = 0.36;
 const COLS = Math.ceil(LENGTH / CONTACT_CELL) + 2;
 const ROWS_IN_HASH = Math.ceil(WIDTH / CONTACT_CELL) + 2;
@@ -99,12 +97,13 @@ function keyAt(x, z) {
 }
 
 export class RillWhitewater {
-  constructor(renderer, scene, water) {
+  constructor(renderer, scene, water, current) {
     this.renderer = renderer;
     this.random = createRandom(48735);
     this.positions = new Float32Array(COUNT * 3);
     this.data = new Float32Array(COUNT * 3);
-    this.velocity = new Float32Array(COLUMNS * ROWS * 2);
+    this.current = current;
+    this.flow = new Float32Array(2);
     this.anchors = new Int32Array(COUNT).fill(-1);
     this.generations = new Uint32Array(COUNT);
     this.attachedTo = new Uint32Array(COUNT);
@@ -169,13 +168,6 @@ export class RillWhitewater {
     }
   }
 
-  setVelocity(bytes) {
-    for (let k = 0, i = 0; k < bytes.length; k += 4, i += 2) {
-      this.velocity[i] = (bytes[k] * 255 + bytes[k + 1] - 32512) * 0.002 * FLOW_SCALE;
-      this.velocity[i + 1] = (bytes[k + 2] * 255 + bytes[k + 3] - 32512) * 0.002 * FLOW_SCALE;
-    }
-  }
-
   seed(index, spreadAcrossRiver = false) {
     const i = index * 3;
     const random = this.random;
@@ -211,8 +203,6 @@ export class RillWhitewater {
   }
 
   step(dt) {
-    const width = COLUMNS;
-    const field = this.velocity;
     for (let i = 0; i < this.positions.length; i += 3) {
       const x = this.positions[i];
       const z = this.positions[i + 1];
@@ -222,17 +212,10 @@ export class RillWhitewater {
         continue;
       }
 
-      const gx = Math.max(0, Math.min(width - 1.001, (x / LENGTH + 0.5) * width - 0.5));
-      const gz = Math.max(0, Math.min(ROWS - 1.001, (z / WIDTH + 0.5) * ROWS - 0.5));
-      const column = Math.floor(gx);
-      const row = Math.floor(gz);
-      const u = gx - column;
-      const v = gz - row;
-      const a = (row * width + column) * 2;
-      const b = a + width * 2;
+      this.current.sample(x, z, this.flow);
       const travel = dt * (0.87 + this.data[i + 2] * 0.16);
-      const nextX = x + travel * ((field[a] * (1 - u) + field[a + 2] * u) * (1 - v) + (field[b] * (1 - u) + field[b + 2] * u) * v);
-      const nextZ = z + travel * ((field[a + 1] * (1 - u) + field[a + 3] * u) * (1 - v) + (field[b + 1] * (1 - u) + field[b + 3] * u) * v);
+      const nextX = x + this.flow[0] * travel;
+      const nextZ = z + this.flow[1] * travel;
 
       if (Math.abs(nextX) >= LENGTH / 2) {
         this.seed(i / 3);

@@ -113,8 +113,28 @@ vec2 shedEddies(vec2 p, vec2 rock, float radius, float time, float index) {
   return velocity;
 }
 
+vec2 inletSwirl(vec2 p, float time) {
+  float inlet = -0.5 * ${LENGTH}.0;
+  if (p.x > inlet + 13.0) return vec2(0.0);
+
+  const float spacing = 1.48;
+  float cycle = time / spacing;
+  vec2 swirl = vec2(0.0);
+  for (int eddy = 0; eddy < 3; eddy++) {
+    float age = (fract(cycle) + float(eddy)) * spacing;
+    float signOfSpin = 1.0 - 2.0 * mod(floor(cycle) - float(eddy), 2.0);
+    float x = inlet + 0.62 + age * 2.35;
+    float z = riverCenter(x) + signOfSpin * (1.42 + 0.32 * sin(age * 1.50));
+    vec2 offset = (p - vec2(x, z)) / (0.59 + age * 0.17);
+    float fade = smoothstep(0.05, 0.45, age) * (1.0 - smoothstep(1.85, 3.45, age));
+    // The perpendicular gradient of a Gaussian adds circulation without a source of flow.
+    swirl += 0.28 * signOfSpin * fade * exp(-dot(offset, offset)) * vec2(-offset.y, offset.x);
+  }
+  return swirl;
+}
+
 vec2 targetCurrent(vec2 p, float time) {
-  vec2 result = channelCurrent(p);
+  vec2 result = channelCurrent(p) + inletSwirl(p, time);
   for (int i = 0; i < ${rocks.length}; i++) {
     vec2 center = vec2(u_rocks[i * 3], u_rocks[i * 3 + 1]);
     float radius = u_rocks[i * 3 + 2];

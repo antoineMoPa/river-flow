@@ -217,11 +217,14 @@ export async function createScene(renderer) {
   const texture = new THREE.DataTexture(new Uint8Array(COLUMNS * ROWS * 4), COLUMNS, ROWS);
   texture.minFilter = THREE.LinearFilter;
   texture.magFilter = THREE.LinearFilter;
-  const water = createWaterMaterial(texture, assets.environment, assets.riverbed);
+  const heightTexture = new THREE.DataTexture(new Uint8Array(COLUMNS * ROWS * 4), COLUMNS, ROWS);
+  heightTexture.minFilter = THREE.LinearFilter;
+  heightTexture.magFilter = THREE.LinearFilter;
+  const water = createWaterMaterial(texture, heightTexture, assets.environment, assets.riverbed);
   const waterMesh = surface((u, v) => {
     const x = (u - 0.5) * LENGTH;
     return [x, 0, THREE.MathUtils.lerp(shore(x, -1), shore(x, 1), v)];
-  }, water, SEGMENTS, 1, () => [0, 0]);
+  }, water, SEGMENTS, ROWS, () => [0, 0]);
   scene.add(waterMesh);
-  return { scene, texture, water };
+  return { scene, texture, heightTexture, water };
 }

@@ -4,6 +4,7 @@ import { shaders } from "./shaders.js";
 
 const PRESSURE_ITERATIONS = 10;
 const ROCK_UNIFORMS = rocks.flatMap(({ x, z, rx }) => [x, z, rx]);
+const WAVE_ROCKS = rocks.flatMap(({ x, z, rx, rz }) => [x, z, rx, rz]);
 
 export class Fluid {
   constructor() {
@@ -30,6 +31,8 @@ export class Fluid {
     this.solidMask = maskData.data;
     this.mask = this.context.upload(maskData);
     this.pressure = this.pass(shaders.zero, this.mask);
+    this.height = this.pass(shaders.zero, this.mask);
+    this.verticalVelocity = this.pass(shaders.zero, this.mask);
     this.velocity = this.pass(shaders.drive, this.pressure, { u_time: 0, u_prime: 1, u_rocks: ROCK_UNIFORMS }, { u_mask: this.mask });
   }
 
@@ -60,6 +63,16 @@ export class Fluid {
     if (!capture) this.context.release(divergence);
     this.replace("velocity", shaders.project, {}, { u_pressure: this.pressure });
 
+    // Advance vertical velocity from the surface curvature, then integrate height.
+    this.replace("verticalVelocity", shaders.waveVelocity, { u_time: time, u_waveRocks: WAVE_ROCKS }, {
+      u_height: this.height,
+      u_current: this.velocity,
+    });
+    this.replace("height", shaders.waveHeight, {}, {
+      u_vertical: this.verticalVelocity,
+      u_current: this.velocity,
+    });
+
     if (capture) {
       // Read the fields from the same step while the two intermediate textures are live.
       const snapshot = {
@@ -67,6 +80,8 @@ export class Fluid {
         vorticity: this.context.readPixels(curl).data,
         divergence: this.context.readPixels(divergence).data,
         pressure: this.context.readPixels(this.pressure).data,
+        height: this.readHeight(),
+        verticalVelocity: this.context.readPixels(this.verticalVelocity).data,
       };
       this.context.release(curl);
       this.context.release(divergence);
@@ -76,6 +91,10 @@ export class Fluid {
 
   readVelocity() {
     return this.context.readPixels(this.velocity).data;
+  }
+
+  readHeight() {
+    return this.context.readPixels(this.height).data;
   }
 
   dispose() {

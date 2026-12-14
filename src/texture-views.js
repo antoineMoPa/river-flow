@@ -1,10 +1,13 @@
 import { COLUMNS, ROWS } from "./river.js";
+import { WAVE_PACK_SCALE } from "./wave-surface.js";
 
 const FIELDS = [
   { name: "velocity" },
   { name: "vorticity", range: 0.055 },
   { name: "divergence", range: 0.026 },
   { name: "pressure", range: 0.33 },
+  { name: "height", range: 0.024, scale: 1 / WAVE_PACK_SCALE },
+  { name: "verticalVelocity", range: 0.067, scale: 1 / WAVE_PACK_SCALE },
 ];
 const HUE_OFFSETS = [0, 4, 2];
 const POSITIVE = [239, 150, 61];
@@ -48,7 +51,7 @@ export class TextureViews {
   }
 
   draw(snapshot) {
-    for (const { name, range, context, image } of this.views) {
+    for (const { name, range, scale = 1, context, image } of this.views) {
       const bytes = snapshot[name];
       const pixels = image.data;
       // Texture rows start at negative z. Keeping that row at the top makes +z point down.
@@ -58,7 +61,7 @@ export class TextureViews {
         } else if (name === "velocity") {
           colorVelocity(pixels, i, fieldValue(bytes, i), fieldValue(bytes, i + 2));
         } else {
-          colorSigned(pixels, i, fieldValue(bytes, i), range);
+          colorSigned(pixels, i, fieldValue(bytes, i) * scale, range);
         }
       }
       context.putImageData(image, 0, 0);

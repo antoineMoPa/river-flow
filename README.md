@@ -2,7 +2,7 @@
 
 [Open the live demo](https://antoinemopa.github.io/river-flow/)
 
-An isometric Three.js river with photo-textured soil, scanned rocks, and water shaded using the current. Drag to pan and scroll or pinch to zoom. With the canvas focused, use the arrow keys to pan, plus and minus to zoom, and 0 to reset the view.
+An isometric Three.js river with photo-textured soil, scanned rocks, and water shaded using the current. Scroll to turn the camera and reveal the live solver textures. Drag to pan. Pinch or hold Control or Command while scrolling to zoom. Click or tap the water to relaunch the boat. With the canvas focused, use the arrow keys to pan, plus and minus to zoom, and 0 to reset the view.
 
 With Node.js 18 or newer, run these commands from this folder.
 

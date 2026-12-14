@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { LENGTH, riverCenter, riverHalfWidth, rocks } from "./river.js";
+import { waterHeightAt } from "./wave-surface.js";
 
 const START_X = -LENGTH / 2 + 7.4;
 const HULL_CLEARANCE = 0.54;
@@ -100,12 +101,15 @@ export class PaperBoat {
     this.draw(0);
   }
 
-  launch() {
-    this.x = START_X;
-    this.z = riverCenter(START_X) + 0.82;
+  launch(x = START_X, z = riverCenter(x) + 0.82) {
+    if (Math.abs(x) > LENGTH / 2 - HULL_CLEARANCE || this.blocked(x, z)) return false;
+    this.x = x;
+    this.z = z;
     this.vx = 0;
     this.vz = 0;
-    this.heading = 0;
+    this.current.sample(x, z, this.flow);
+    this.heading = Math.hypot(...this.flow) > 0.10 ? Math.atan2(-this.flow[1], this.flow[0]) : 0;
+    return true;
   }
 
   blocked(x, z) {
@@ -183,11 +187,12 @@ export class PaperBoat {
     }
   }
 
-  draw(time) {
+  draw(time, heightBytes) {
+    const surface = heightBytes ? waterHeightAt(heightBytes, this.x, this.z) : 0;
     const swell = time * 3.0 + this.x * 0.58 - this.z * 0.43;
-    this.shadow.position.set(this.x, 0.004, this.z);
+    this.shadow.position.set(this.x, surface + 0.009, this.z);
     this.shadow.rotation.y = this.heading;
-    this.mesh.position.set(this.x, 0.042 + Math.sin(swell) * 0.026, this.z);
+    this.mesh.position.set(this.x, surface + 0.042 + Math.sin(swell) * 0.013, this.z);
     this.mesh.rotation.set(Math.cos(swell * 0.78) * 0.047, this.heading, Math.sin(swell) * 0.055, "YXZ");
   }
 }

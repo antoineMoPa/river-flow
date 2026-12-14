@@ -5,8 +5,14 @@
 
 body { margin: 0; }
 
+.river-scroll {
+  height: 164vh;
+  height: 164svh;
+}
+
 .river-stage {
-  position: relative;
+  position: sticky;
+  top: 0;
   height: 100vh;
   height: 100svh;
   background: radial-gradient(ellipse at 48% 42%, #363636 0%, #272727 44%, #181818 73%, #0d0d0d 100%);
@@ -96,4 +102,9 @@ body { margin: 0; }
 
 @media (max-width: 720px) {
   .texture-views { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .river-scroll { height: auto; }
+  .river-stage { position: relative; }
 }

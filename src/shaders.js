@@ -1,4 +1,5 @@
-import { LENGTH, WIDTH, riverProfile, rocks } from "./river.js";
+import { COLUMNS, LENGTH, STEPS_PER_SECOND, WIDTH, riverProfile, rocks } from "./river.js";
+import { WAVE_PACK_SCALE } from "./wave-surface.js";
 
 // FilterContext uses RGBA8 targets. Each signed value occupies two channels so
 // velocity, curl and pressure retain subpixel precision through repeated passes.
@@ -149,6 +150,61 @@ vec2 targetCurrent(vec2 p, float time) {
 }
 `;
 
+const waveStep = `
+const float WAVE_DT = ${1 / STEPS_PER_SECOND};
+const float WAVE_DX = ${LENGTH / COLUMNS};
+const float SHALLOW_WAVE_SPEED = 2.55;
+const float DEEP_WAVE_SPEED = 4.40;
+
+float waveValue(vec2 bytes) {
+  return field(bytes) / ${WAVE_PACK_SCALE}.0;
+}
+vec4 packWave(float value) {
+  return vec4(packField(value * ${WAVE_PACK_SCALE}.0), 0.0, 1.0);
+}
+vec2 waveOrigin() {
+  vec2 current = velocity(texture2D(u_current, v_texCoord));
+  vec2 mid = v_texCoord - 0.5 * current * u_texelSize;
+  // Height and vertical velocity share the same midpoint backtrace.
+  if (!solid(mid)) current = velocity(sampleLinear(u_current, mid, u_resolution));
+  vec2 from = v_texCoord - current * u_texelSize;
+  return solid(from) ? v_texCoord : from;
+}
+float endAbsorption(vec2 p) {
+  float endDistance = ${LENGTH / 2}.0 - abs(p.x);
+  return 1.0 - smoothstep(0.22, 2.55, endDistance);
+}
+`;
+
+const waveSource = `
+float heightAt(vec2 uv, float center) {
+  return solid(uv) ? center : waveValue(sampleLinear(u_height, uv, u_resolution).rg);
+}
+float waveForcing(vec2 p) {
+  float center = riverCenter(p.x);
+  float across = (p.y - center) / riverHalfWidth(p.x);
+  float inlet = p.x + ${LENGTH / 2}.0 - 1.80;
+  float alongBand = exp(-inlet * inlet * 1.05);
+  float lateralBand = exp(-across * across * 2.40);
+  float ripples = sin(u_time * 4.8 + across * 4.2) + 0.48 * sin(u_time * 7.6 - across * 5.4);
+  float force = 0.82 * alongBand * lateralBand * ripples;
+
+  for (int i = 0; i < ${rocks.length}; i++) {
+    vec2 offset = (p - vec2(u_waveRocks[i * 4], u_waveRocks[i * 4 + 1]))
+                / vec2(u_waveRocks[i * 4 + 2], u_waveRocks[i * 4 + 3]);
+    if (abs(offset.x) > 3.2 || abs(offset.y) > 3.2) continue;
+    vec2 bow = offset + vec2(1.32, 0.0);
+    float bowPressure = exp(-dot(bow * vec2(1.35, 0.90), bow * vec2(1.35, 0.90)) * 3.25);
+    vec2 behind = offset - vec2(1.30, 0.0);
+    float shoulder = exp(-dot(behind, behind) * 2.05);
+    float phase = u_time * 5.8 + float(i) * 1.9;
+    force += bowPressure * (0.31 + 0.52 * sin(phase))
+           + shoulder * (0.38 * sin(phase + offset.y * 2.4) - 0.19);
+  }
+  return force;
+}
+`;
+
 export const shaders = {
   zero: {
     source: "gl_FragColor = packVelocity(vec2(0.0));",
@@ -167,6 +223,44 @@ export const shaders = {
         vec2 target = targetCurrent(world, u_time);
         float strength = max(u_prime, mix(0.077, 0.82, 1.0 - smoothstep(0.0, 0.05, v_texCoord.x)));
         gl_FragColor = packVelocity(mix(transported, target, strength));
+      }
+    `,
+  },
+  waveVelocity: {
+    helpers: packed + mask + sampling + riverProfile + waveStep + waveSource,
+    source: `
+      if (solid(v_texCoord)) {
+        gl_FragColor = packWave(0.0);
+      } else {
+        vec2 world = (v_texCoord - 0.5) * vec2(${LENGTH}.0, ${WIDTH}.0);
+        vec2 from = waveOrigin();
+        float height = heightAt(from, 0.0);
+        vec2 dx = vec2(u_texelSize.x, 0.0);
+        vec2 dz = vec2(0.0, u_texelSize.y);
+        float laplacian = heightAt(from - dx, height) + heightAt(from + dx, height)
+                        + heightAt(from - dz, height) + heightAt(from + dz, height)
+                        - 4.0 * height;
+        laplacian /= WAVE_DX * WAVE_DX;
+        float speed = mix(SHALLOW_WAVE_SPEED, DEEP_WAVE_SPEED, smoothstep(0.1, 3.4, riverMargin(world)));
+        float vertical = waveValue(sampleLinear(u_texture, from, u_resolution).rg);
+        vertical += WAVE_DT * (speed * speed * laplacian + waveForcing(world));
+        vertical *= exp(-WAVE_DT * (0.51 + 3.20 * endAbsorption(world)));
+        gl_FragColor = packWave(clamp(vertical, -0.90, 0.90));
+      }
+    `,
+  },
+  waveHeight: {
+    helpers: packed + mask + sampling + waveStep,
+    source: `
+      if (solid(v_texCoord)) {
+        gl_FragColor = packWave(0.0);
+      } else {
+        vec2 world = (v_texCoord - 0.5) * vec2(${LENGTH}.0, ${WIDTH}.0);
+        float height = waveValue(sampleLinear(u_texture, waveOrigin(), u_resolution).rg);
+        float vertical = waveValue(texture2D(u_vertical, v_texCoord).rg);
+        height += WAVE_DT * vertical;
+        height *= exp(-WAVE_DT * (0.13 + 2.7 * endAbsorption(world)));
+        gl_FragColor = packWave(clamp(height, -0.22, 0.22));
       }
     `,
   },

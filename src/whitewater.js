@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { LENGTH, STEPS_PER_SECOND, WIDTH, createRandom, riverCenter, riverHalfWidth, riverProfile, rockAt, rocks } from "./river.js";
+import { waveSurface } from "./wave-surface.js";
 
 const COUNT = 8000;
 const RIM_THRESHOLD = 4.2;
@@ -37,12 +38,14 @@ const bubbleVertex = `
   varying vec3 v_normal;
   varying vec3 v_view;
   varying vec2 v_appearance;
+  ${waveSurface}
 
   void main() {
     float radius = a_bubble.z * u_size * 0.5;
     float height = 0.68 + 0.23 * a_tone;
     vec3 shape = vec3(1.0, height, 1.0);
-    v_world = vec3(a_bubble.x, 0.006, a_bubble.y) + position * radius * shape;
+    float heightAtBubble = waterHeight(a_bubble.xy);
+    v_world = vec3(a_bubble.x, heightAtBubble + 0.006, a_bubble.y) + position * radius * shape;
     v_normal = normal / shape;
     v_view = vec3(viewMatrix[0].z, viewMatrix[1].z, viewMatrix[2].z);
     v_appearance = vec2(a_bubble.w, a_tone);
@@ -150,6 +153,7 @@ export class RillWhitewater {
     const bubbles = new THREE.Mesh(this.bubbleGeometry, new THREE.ShaderMaterial({
       uniforms: {
         u_size: { value: BUBBLE_UNIT },
+        u_height: water.uniforms.u_height,
         u_environment: water.uniforms.u_environment,
         u_rocks: water.uniforms.u_rocks,
       },

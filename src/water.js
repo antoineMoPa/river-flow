@@ -1,11 +1,14 @@
 import * as THREE from "three";
-import { COLUMNS, LENGTH, ROWS, WIDTH, riverProfile, rocks } from "./river.js";
+import { COLUMNS, LENGTH, ROWS, WIDTH, rocks } from "./river.js";
 
-export function createWaterMaterial(velocity, environment, riverbed) {
+import { waveSurface } from "./wave-surface.js";
+
+export function createWaterMaterial(velocity, height, environment, riverbed) {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     uniforms: {
       u_velocity: { value: velocity },
+      u_height: { value: height },
       u_environment: { value: environment },
       u_riverbed: { value: riverbed },
       u_foam: { value: null },
@@ -14,9 +17,10 @@ export function createWaterMaterial(velocity, environment, riverbed) {
     },
     vertexShader: `
       varying vec2 v_world;
+      ${waveSurface}
       void main() {
         v_world = position.xz;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position.x, waterHeight(v_world), position.z, 1.0);
       }
     `,
     fragmentShader: `
@@ -49,7 +53,7 @@ export function createWaterMaterial(velocity, environment, riverbed) {
                    mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), f.x), f.y);
       }
 
-      ${riverProfile}
+      ${waveSurface}
 
       vec3 environmentAt(vec3 direction) {
         vec2 uv = vec2(atan(direction.z, direction.x) * 0.159154943 + 0.5,
@@ -57,36 +61,40 @@ export function createWaterMaterial(velocity, environment, riverbed) {
         return texture2D(u_environment, uv, 2.4).rgb;
       }
 
-      vec2 waveSlope(vec2 p, float phase) {
-        float a = dot(p, vec2(3.1, 6.6)) + 1.1 * sin(p.y * 1.7 + phase);
-        float b = dot(p, vec2(8.1, -3.3)) - 0.9 * sin(p.x * 1.8 - phase);
-        float c = dot(p, vec2(2.1, 3.2)) + noise(p * 0.77) * 4.4;
-        return vec2(0.19, 0.34) * cos(a) * 0.15
-             + vec2(0.42, -0.18) * cos(b) * 0.08
-             + vec2(0.14, 0.51) * cos(c) * 0.15;
+      vec2 noiseSlope(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 blend = f * f * (3.0 - 2.0 * f);
+        vec2 derivative = 6.0 * f * (1.0 - f);
+        float a = hash(i);
+        float b = hash(i + vec2(1.0, 0.0));
+        float c = hash(i + vec2(0.0, 1.0));
+        float d = hash(i + 1.0);
+        return derivative * vec2(mix(b - a, d - c, blend.y), mix(c - a, d - b, blend.x));
+      }
+
+      vec2 capillarySlope(vec2 p, float time) {
+        vec2 slow = noiseSlope(p * 2.35 + vec2(-0.47, 0.19) * time);
+        vec2 fine = noiseSlope(p * 4.6 + vec2(0.21, -0.38) * time + 5.4);
+        return 0.012 * slow + 0.004 * fine;
       }
 
       void main() {
         vec2 p = v_world;
         vec2 current = currentAt(p);
         vec2 cell = vec2(${LENGTH / COLUMNS}, ${WIDTH / ROWS});
-        float curl = currentAt(p + vec2(cell.x, 0.0)).y - currentAt(p - vec2(cell.x, 0.0)).y
-                   - currentAt(p + vec2(0.0, cell.y)).x + currentAt(p - vec2(0.0, cell.y)).x;
+        vec2 dx = vec2(cell.x, 0.0);
+        vec2 dz = vec2(0.0, cell.y);
         float edge = riverMargin(p);
         float depth = mix(0.17, 3.25, smoothstep(0.0, riverHalfWidth(p.x) * 0.91, edge));
         depth += (noise(p * 0.83) - 0.5) * 0.22;
 
-        // Two offset flow phases keep the ripples moving without visible resets.
-        float phaseA = fract(u_time * 0.57);
-        float phaseB = fract(phaseA + 0.5);
-        float blend = abs(phaseA * 2.0 - 1.0);
-        vec2 a = p - current * phaseA * 3.4;
-        vec2 b = p - current * phaseB * 3.4 + 5.31;
-        vec2 slope = mix(waveSlope(a, u_time * 1.2), waveSlope(b, u_time * 1.2), blend);
-        slope *= 0.64 + 0.36 * min(length(current), 1.3) + 0.85 * smoothstep(0.05, 0.5, abs(curl));
+        vec2 slope = vec2(waterHeight(p + dx) - waterHeight(p - dx),
+                          waterHeight(p + dz) - waterHeight(p - dz)) / (2.0 * cell);
+        slope += capillarySlope(p, u_time);
         vec3 normal = vec3(-slope.x, 1.0, -slope.y);
         normal /= length(normal);
-        vec3 view = vec3(0.577350269);
+        vec3 view = vec3(viewMatrix[0].z, viewMatrix[1].z, viewMatrix[2].z);
         vec3 reflection = reflect(-view, normal);
         float fresnel = 0.026 + 0.974 * pow(1.0 - max(dot(view, normal), 0.0), 5.0);
 
@@ -111,7 +119,7 @@ export function createWaterMaterial(velocity, environment, riverbed) {
         }
         vec2 foamUV = p / vec2(${LENGTH}.0, ${WIDTH}.0) + 0.5;
         float density = texture2D(u_foam, foamUV).r;
-        vec2 lacePosition = p - current * phaseA * 0.20;
+        vec2 lacePosition = p - current * fract(u_time * 0.57) * 0.20;
         float lace = (noise(lacePosition * 16.0) - 0.5)
                    + 0.48 * (noise(lacePosition * 33.0) - 0.5)
                    + 0.24 * (noise(lacePosition * 63.0) - 0.5);
